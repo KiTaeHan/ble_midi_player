@@ -172,20 +172,28 @@ class _MidiPlayerPageState extends State<MidiPlayerPage>
       while (_nextNoteIndex < _parsedNotes.length &&
           _parsedNotes[_nextNoteIndex].startTime <= currentMs) {
         final note = _parsedNotes[_nextNoteIndex];
-        _sendMidiToBle(0x90, note.noteNumber, note.velocity); // Note On 전송
+        _sendMidiToBle(
+          0x90 | (note.channel & 0x0F),
+          note.noteNumber,
+          note.velocity,
+        ); // Note On 전송
 
         // Note Off는 duration 뒤에 예약 전송하거나 별도 큐 관리
-        Future.delayed(Duration(milliseconds: note.duration.toInt()), () {
-          _sendMidiToBle(0x80, note.noteNumber, 0);
-        });
+        // Future.delayed(Duration(milliseconds: note.duration.toInt()), () {
+        //   _sendMidiToBle(0x80 | (note.channel & 0x0F), note.noteNumber, 0);
+        // });
 
         _nextNoteIndex++;
+        print(_nextNoteIndex);
       }
     });
   }
 
   void _sendMidiToBle(int status, int note, int velocity) {
     // BLE MIDI 표준 패킷 구성 (Header + Timestamp + MIDI Data)
+    print(
+      "status: 0x${status.toRadixString(16)}, note: 0x${note.toRadixString(16)}, velocity: 0x${velocity.toRadixString(16)}",
+    );
     final packet = _prepareBleMidiPacket(status, note, velocity);
     _midiCommand.sendData(packet);
   }
@@ -344,6 +352,12 @@ class PianoRollPainter extends CustomPainter {
       // 현재 재생 시점 기준으로 화면에 보일 노트만 계산
       double xPos = (note.startTime - currentMs) * msToPx + 100; // 100은 재생 바 위치
       double yPos = size.height - (note.noteNumber * noteHeight);
+
+      // 화면 왼쪽 밖으로 완전히 나간 노트는 그리지 않음 (최적화)
+      if (xPos + (note.duration * msToPx) < 0) continue;
+
+      // 화면 오른쪽 밖으로 나간 노트는 루프 종료 (노트가 시간순 정렬되어 있다고 가정 시)
+      if (xPos > size.width) break;
 
       if (xPos + (note.duration * msToPx) > 0 && xPos < size.width) {
         canvas.drawRRect(
